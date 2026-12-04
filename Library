@@ -925,12 +925,37 @@ function Library:CreateWindow(title, wmText, options)
         RightLayout.Padding = UDim.new(0, 12)
         RightLayout.Parent = RightColumn
 
+        -- banda superior a todo el ancho: ahi van las imagenes/wallpapers.
+        -- las dos columnas bajan lo que mida la banda
+        local TopBand = Instance.new("Frame")
+        TopBand.Name = "TopBand"
+        TopBand.Size = UDim2.new(0.98, 0, 0, 0)
+        TopBand.Position = UDim2.new(0.01, 0, 0, 10)
+        TopBand.BackgroundTransparency = 1
+        TopBand.AutomaticSize = Enum.AutomaticSize.Y
+        TopBand.Parent = Page
+
+        local TopLayout = Instance.new("UIListLayout")
+        TopLayout.SortOrder = Enum.SortOrder.LayoutOrder
+        TopLayout.Padding = UDim.new(0, 12)
+        TopLayout.Parent = TopBand
+
         local function UpdateCanvas()
             local maxY = math.max(LeftLayout.AbsoluteContentSize.Y, RightLayout.AbsoluteContentSize.Y)
-            Page.CanvasSize = UDim2.new(0, 0, 0, maxY + 30)
+            Page.CanvasSize = UDim2.new(0, 0, 0, maxY + TopBand.AbsoluteSize.Y + 30)
         end
+
+        local function SyncColumns()
+            local shift = TopBand.AbsoluteSize.Y
+            LeftColumn.Position = UDim2.new(0.01, 0, 0, 10 + shift)
+            RightColumn.Position = UDim2.new(0.51, 0, 0, 10 + shift)
+            UpdateCanvas()
+        end
+
         LeftLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(UpdateCanvas)
         RightLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(UpdateCanvas)
+        TopLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(SyncColumns)
+        TopBand:GetPropertyChangedSignal("AbsoluteSize"):Connect(SyncColumns)
 
         table.insert(self.Tabs, {Btn = TabBtn, Indicator = TabIndicator, Page = Page})
 
@@ -952,7 +977,7 @@ function Library:CreateWindow(title, wmText, options)
             GroupBox.BackgroundColor3 = Library.Theme.DarkBG
             GroupBox.BorderSizePixel = 0
             GroupBox.AutomaticSize = Enum.AutomaticSize.Y
-            GroupBox.Parent = (side == "Right") and RightColumn or LeftColumn
+            GroupBox.Parent = (side == "Top") and TopBand or ((side == "Right") and RightColumn or LeftColumn)
             Instance.new("UIStroke", GroupBox).Color = Library.Theme.Border
 
             local GBLine = Instance.new("Frame")
@@ -973,8 +998,14 @@ function Library:CreateWindow(title, wmText, options)
             Instance.new("UIPadding", TitleCont).PaddingLeft = UDim.new(0, 4)
             TitleCont.UIPadding.PaddingRight = UDim.new(0, 4)
 
-            local cleanName = gbName
+            local cleanName = gbName or ""
             if #cleanName > 30 then cleanName = cleanName:sub(1, 27) .. "..." end
+
+            -- sin nombre = solo el cuadro, sin barra de titulo (para wallpapers)
+            if cleanName == "" then
+                TitleCont.Visible = false
+                GBLine.Visible = false
+            end
 
             local GBTitle = Instance.new("TextLabel")
             GBTitle.Size = UDim2.new(1, 0, 1, 0)
@@ -1688,6 +1719,117 @@ function Library:CreateWindow(title, wmText, options)
                     end
                 end)
             end
+
+            -- ==================================================================
+            -- WALLPAPER: cuadro de imagen. descarga la url a workspace/Imagen/,
+            -- la reutiliza si ya existe y la muestra con Crop (sin deformar).
+            -- ==================================================================
+            local function WallpaperAsset(url)
+                if type(url) ~= "string" or url == "" then return nil end
+                if not url:match("^https?://") then return url end      -- rbxassetid ya listo
+
+                local hasFS = (type(writefile) == "function") and (type(isfile) == "function")
+                if not hasFS then return url end                        -- sin filesystem: directo
+
+                local dir = "Imagen"
+                if type(makefolder) == "function" and type(isfolder) == "function" and not isfolder(dir) then
+                    pcall(makefolder, dir)
+                end
+
+                local base = (url:match("^[^%?#]+") or url):match("([^/]+)$") or "wallpaper.png"
+                base = base:gsub("[^%w%._%-]", "_")
+                if not base:match("%.%w+$") then base = base .. ".png" end
+                local path = dir .. "/" .. base
+
+                if not isfile(path) then
+                    local ok, body = pcall(function() return game:HttpGet(url) end)
+                    if not ok or type(body) ~= "string" or #body == 0 then return nil end
+                    if not pcall(writefile, path, body) then return nil end
+                end
+
+                local asset
+                if type(getcustomasset) == "function" then
+                    local ok, res = pcall(getcustomasset, path)
+                    if ok and type(res) == "string" and res ~= "" then asset = res end
+                end
+                if not asset and type(getsynasset) == "function" then
+                    local ok, res = pcall(getsynasset, path)
+                    if ok and type(res) == "string" and res ~= "" then asset = res end
+                end
+
+                return asset or url
+            end
+
+            function GBData:CreateWallpaper(options)
+                options = options or {}
+                local Wall = {}
+
+                local aspect = tonumber(options.Aspect) or (16 / 9)
+                if aspect <= 0 then aspect = 16 / 9 end
+
+                local Holder = Instance.new("Frame")
+                Holder.Name = "Wallpaper"
+                Holder.Size = UDim2.new(1, 0, 0, 0)
+                Holder.BackgroundColor3 = Library.Theme.ItemBG
+                Holder.BorderSizePixel = 0
+                Holder.ClipsDescendants = true
+                Holder.Parent = ItemContainer
+                Instance.new("UIStroke", Holder).Color = Library.Theme.Border
+
+                -- el alto sale del ancho: nunca deforma la imagen ni se sale del grupo
+                local Ratio = Instance.new("UIAspectRatioConstraint")
+                Ratio.AspectRatio = aspect
+                Ratio.AspectType = Enum.AspectType.FitWithinMaxSize
+                Ratio.DominantAxis = Enum.DominantAxis.Width
+                Ratio.Parent = Holder
+
+                local Img = Instance.new("ImageLabel")
+                Img.Name = "Image"
+                Img.Size = UDim2.fromScale(1, 1)
+                Img.BackgroundTransparency = 1
+                Img.Image = ""
+                Img.ScaleType = Enum.ScaleType.Crop       -- llena el cuadro sin estirar
+                Img.Parent = Holder
+
+                local Hint = Instance.new("TextLabel")
+                Hint.Name = "Hint"
+                Hint.Size = UDim2.fromScale(1, 1)
+                Hint.BackgroundTransparency = 1
+                Hint.Text = "cargando imagen..."
+                Hint.TextColor3 = Color3.fromRGB(120, 120, 120)
+                Hint.Font = Enum.Font.Code
+                Hint.TextSize = 11
+                Hint.Parent = Holder
+
+                function Wall:SetImage(url)
+                    Img.Image = ""
+                    Hint.Visible = true
+                    Hint.Text = "cargando imagen..."
+                    task.spawn(function()
+                        local asset = WallpaperAsset(url)
+                        if asset then
+                            Img.Image = asset
+                            Hint.Visible = false
+                        else
+                            Hint.Text = "no se pudo cargar la imagen"
+                        end
+                    end)
+                    return Wall
+                end
+
+                function Wall:SetAspect(a)
+                    a = tonumber(a) or 16 / 9
+                    if a > 0 then Ratio.AspectRatio = a end
+                    return Wall
+                end
+
+                Wall.Frame = Holder
+                Wall:SetImage(options.Image or options.Url)
+
+                return Wall
+            end
+
+            GBData.CreateImage = GBData.CreateWallpaper
 
             return GBData
         end
