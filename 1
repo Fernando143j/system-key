@@ -579,11 +579,7 @@ function Library:CreateWindow(title, wmText, options)
     OpenButton.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
     OpenButton.BorderSizePixel = 0
     OpenButton.AutoButtonColor = false
-    OpenButton.Text = tostring(options.OpenText or title)
-    OpenButton.TextColor3 = Library.Theme.Text
-    OpenButton.Font = Enum.Font.Code
-    OpenButton.TextSize = 13
-    OpenButton.TextXAlignment = Enum.TextXAlignment.Left
+    OpenButton.Text = ""                       -- el nombre va en su propio label, no en el boton
     OpenButton.Visible = false
     OpenButton.Active = true
     OpenButton.Draggable = true
@@ -594,15 +590,19 @@ function Library:CreateWindow(title, wmText, options)
     OpenStroke.Color = Library.Theme.Accent
     OpenStroke.Thickness = 1
 
-    local OpenPad = Instance.new("UIPadding", OpenButton)
-    OpenPad.PaddingLeft = UDim.new(0, 41)   -- 9 margen + 22 foto + 10 espacio
-    OpenPad.PaddingRight = UDim.new(0, 14)
+    -- medidas del pill: foto a la izquierda, nombre aparte. sin UIPadding,
+    -- porque UIPadding tambien desplaza a los hijos y montaba la foto sobre el texto
+    local OPEN_ICON_PAD   = 9                          -- margen izquierdo
+    local OPEN_ICON_SIZE  = 22                         -- diametro de la foto
+    local OPEN_GAP        = 14                         -- aire entre foto y nombre
+    local OPEN_RIGHT_PAD  = 18                         -- margen derecho
+    local OPEN_TEXT_LEFT  = OPEN_ICON_PAD + OPEN_ICON_SIZE + OPEN_GAP
 
     local OpenIcon = Instance.new("ImageLabel")
     OpenIcon.Name = "Icon"
     OpenIcon.AnchorPoint = Vector2.new(0, 0.5)
-    OpenIcon.Position = UDim2.new(0, 9, 0.5, 0)
-    OpenIcon.Size = UDim2.fromOffset(22, 22)
+    OpenIcon.Position = UDim2.new(0, OPEN_ICON_PAD, 0.5, 0)
+    OpenIcon.Size = UDim2.fromOffset(OPEN_ICON_SIZE, OPEN_ICON_SIZE)
     OpenIcon.BackgroundColor3 = Library.Theme.ItemBG
     OpenIcon.Image = string.format("rbxthumb://type=AvatarHeadShot&id=%d&w=150&h=150", Header.UserId)
     OpenIcon.ScaleType = Enum.ScaleType.Crop
@@ -612,16 +612,31 @@ function Library:CreateWindow(title, wmText, options)
     local OpenIconStroke = Instance.new("UIStroke", OpenIcon)
     OpenIconStroke.Color = Library.Theme.Accent
 
+    local OpenName = Instance.new("TextLabel")
+    OpenName.Name = "Name"
+    OpenName.Position = UDim2.new(0, OPEN_TEXT_LEFT, 0, 0)
+    OpenName.Size = UDim2.new(1, -(OPEN_TEXT_LEFT + OPEN_RIGHT_PAD), 1, 0)
+    OpenName.BackgroundTransparency = 1
+    OpenName.Text = tostring(options.OpenText or title)
+    OpenName.TextColor3 = Library.Theme.Text
+    OpenName.Font = Enum.Font.Code
+    OpenName.TextSize = 13
+    OpenName.TextXAlignment = Enum.TextXAlignment.Left
+    OpenName.TextTruncate = Enum.TextTruncate.AtEnd
+    OpenName.ZIndex = 11
+    OpenName.Parent = OpenButton
+
     local OpenScale = Instance.new("UIScale")
     OpenScale.Parent = OpenButton
     OpenScale.Scale = 0.6
 
     local function UpdateOpenSize()
         local ok, bounds = pcall(function()
-            return TextService:GetTextSize(OpenButton.Text, OpenButton.TextSize, OpenButton.Font, Vector2.new(1000, 100))
+            return TextService:GetTextSize(OpenName.Text, OpenName.TextSize, OpenName.Font, Vector2.new(1000, 100))
         end)
-        local textW = (ok and bounds and bounds.X) or (#OpenButton.Text * 7)
-        OpenButton.Size = UDim2.fromOffset(math.floor(textW) + 41 + 14, 36)
+        local textW = math.ceil((ok and bounds and bounds.X) or (#OpenName.Text * 7))
+        OpenName.Size = UDim2.fromOffset(textW + 6, 36)
+        OpenButton.Size = UDim2.fromOffset(textW + 6 + OPEN_TEXT_LEFT + OPEN_RIGHT_PAD, 36)
     end
     UpdateOpenSize()
 
@@ -630,7 +645,7 @@ function Library:CreateWindow(title, wmText, options)
     end
 
     function WindowData:SetOpenText(text)
-        OpenButton.Text = tostring(text or title)
+        OpenName.Text = tostring(text or title)
         UpdateOpenSize()
         return WindowData
     end
