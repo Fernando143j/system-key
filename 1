@@ -154,7 +154,8 @@ end
 -- ==============================================================================
 -- MAIN LIBRARY CORE
 -- ==============================================================================
-function Library:CreateWindow(title, wmText)
+function Library:CreateWindow(title, wmText, options)
+    options = options or {}
     local WindowData = {}
     WindowData.MenuBind = Enum.KeyCode.RightShift
     WindowData.Tabs = {}
@@ -273,7 +274,7 @@ function Library:CreateWindow(title, wmText)
     local WatermarkBG = Instance.new("Frame")
     WatermarkBG.AutomaticSize = Enum.AutomaticSize.X
     WatermarkBG.Size = UDim2.new(0, 0, 0, 20)
-    WatermarkBG.Position = UDim2.new(0, 15, 0, 15)
+    WatermarkBG.Position = UDim2.new(0, 15, 0, tonumber(options.WatermarkY) or 15)
     WatermarkBG.BackgroundColor3 = Library.Theme.DarkBG
     WatermarkBG.BorderSizePixel = 0
     WatermarkBG.Active = true
@@ -403,7 +404,128 @@ function Library:CreateWindow(title, wmText)
     TitleText.Font = Enum.Font.Code
     TitleText.TextSize = 12
     TitleText.TextXAlignment = Enum.TextXAlignment.Left
+    TitleText.TextTruncate = Enum.TextTruncate.AtEnd
     TitleText.Parent = TitleBar
+
+    -- ==========================================================================
+    -- HEADER: avatar circular al centro + link a la derecha
+    -- ==========================================================================
+    local Header = {
+        Padding = 12,                                  -- px entre el link y el borde
+        AvatarRatio = 0.80,                            -- fraccion de la altura de la barra
+        Avatar = true,
+        UserId = Players.LocalPlayer.UserId,
+        DiscordText = nil,
+        DiscordUrl = nil
+    }
+
+    local HeaderAvatar = Instance.new("ImageLabel")
+    HeaderAvatar.Name = "HeaderAvatar"
+    HeaderAvatar.AnchorPoint = Vector2.new(0.5, 0.5)
+    HeaderAvatar.Position = UDim2.new(0.5, 0, 0.5, 0)
+    HeaderAvatar.Size = UDim2.fromOffset(20, 20)
+    HeaderAvatar.BackgroundColor3 = Library.Theme.ItemBG
+    HeaderAvatar.BorderSizePixel = 0
+    HeaderAvatar.Image = string.format("rbxthumb://type=AvatarHeadShot&id=%d&w=150&h=150", Header.UserId)
+    HeaderAvatar.ScaleType = Enum.ScaleType.Crop
+    HeaderAvatar.ZIndex = 4
+    HeaderAvatar.Parent = TitleBar
+    Instance.new("UICorner", HeaderAvatar).CornerRadius = UDim.new(1, 0)
+    local HeaderAvatarStroke = Instance.new("UIStroke", HeaderAvatar)
+    HeaderAvatarStroke.Color = Library.Theme.Accent
+    HeaderAvatarStroke.Thickness = 1
+
+    local HeaderLink = Instance.new("TextButton")
+    HeaderLink.Name = "HeaderLink"
+    HeaderLink.AnchorPoint = Vector2.new(1, 0.5)
+    HeaderLink.Position = UDim2.new(1, -Header.Padding, 0.5, 0)
+    HeaderLink.Size = UDim2.new(0, 0, 1, 0)
+    HeaderLink.AutomaticSize = Enum.AutomaticSize.X
+    HeaderLink.BackgroundTransparency = 1
+    HeaderLink.AutoButtonColor = false
+    HeaderLink.Text = ""
+    HeaderLink.TextColor3 = Library.Theme.Text
+    HeaderLink.Font = Enum.Font.Code
+    HeaderLink.TextSize = 12
+    HeaderLink.TextXAlignment = Enum.TextXAlignment.Right
+    HeaderLink.TextTruncate = Enum.TextTruncate.AtEnd
+    HeaderLink.Visible = false
+    HeaderLink.ZIndex = 3
+    HeaderLink.Parent = TitleBar
+
+    local HeaderLinkPad = Instance.new("UIPadding")
+    HeaderLinkPad.PaddingLeft = UDim.new(0, 10)
+    HeaderLinkPad.Parent = HeaderLink
+
+    local function HeaderAvatarSize()
+        local design = TitleBar.Size.Y.Offset
+        if design > 0 and TitleBar.Size.Y.Scale == 0 then
+            return math.max(10, math.floor(design * Header.AvatarRatio))
+        end
+        local h = TitleBar.AbsoluteSize.Y
+        if h > 0 then return math.max(10, math.floor(h * Header.AvatarRatio)) end
+        return 20
+    end
+
+    local function FitHeader()
+        local d = HeaderAvatarSize()
+        HeaderAvatar.Size = UDim2.fromOffset(d, d)
+        HeaderAvatar.Visible = Header.Avatar and true or false
+
+        local barW = TitleBar.AbsoluteSize.X
+        if barW <= 0 then barW = 520 end
+
+        local linkW = 0
+        if HeaderLink.Visible and Header.DiscordText then
+            linkW = HeaderLink.AbsoluteSize.X
+            if linkW <= 0 then linkW = (#Header.DiscordText * 8) + 20 end
+        end
+
+        local avW = HeaderAvatar.Visible and d or 0
+        local leftLimit = (avW > 0) and ((barW * 0.5) - (avW * 0.5) - 8) or barW
+        local rightLimit = barW - Header.Padding - linkW - 8
+        local w = math.max(30, math.min(leftLimit, rightLimit) - 10)
+        TitleText.Size = UDim2.new(0, w, 1, 0)
+    end
+
+    function WindowData:SetDiscord(text, url)
+        Header.DiscordText = text
+        Header.DiscordUrl = url or text
+        HeaderLink.Text = text or ""
+        HeaderLink.Visible = text ~= nil
+        FitHeader()
+        return WindowData
+    end
+
+    function WindowData:SetAvatar(userId)
+        if userId == false then
+            Header.Avatar = false
+        else
+            Header.Avatar = true
+            Header.UserId = tonumber(userId) or Players.LocalPlayer.UserId
+            HeaderAvatar.Image = string.format("rbxthumb://type=AvatarHeadShot&id=%d&w=150&h=150", Header.UserId)
+        end
+        FitHeader()
+        return WindowData
+    end
+
+    HeaderLink.MouseEnter:Connect(function()
+        HeaderLink.TextColor3 = Library.Theme.Accent:Lerp(Color3.new(1, 1, 1), 0.35)
+    end)
+    HeaderLink.MouseLeave:Connect(function()
+        HeaderLink.TextColor3 = Library.Theme.Text
+    end)
+    HeaderLink.Activated:Connect(function()
+        if not Header.DiscordUrl then return end
+        local ok = pcall(function() setclipboard(Header.DiscordUrl) end)
+        if Library.Notify then
+            Library:Notify("Discord", ok and ("Copiado: " .. Header.DiscordUrl) or Header.DiscordUrl, 3)
+        end
+    end)
+
+    HeaderLink:GetPropertyChangedSignal("AbsoluteSize"):Connect(FitHeader)
+    TitleBar:GetPropertyChangedSignal("AbsoluteSize"):Connect(FitHeader)
+    task.defer(FitHeader)
 
     local TabBar = Instance.new("ScrollingFrame")
     TabBar.Size = UDim2.new(1, -20, 0, 25)
@@ -1222,6 +1344,13 @@ function Library:CreateWindow(title, wmText)
         end
         return TabData
     end
+
+    -- opciones pasadas a CreateWindow
+    if options.Avatar ~= nil then WindowData:SetAvatar(options.Avatar) end
+    if options.Discord then
+        WindowData:SetDiscord(options.DiscordText or options.Discord, options.Discord)
+    end
+
     return WindowData
 end
 
