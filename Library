@@ -1182,11 +1182,14 @@ function Library:CreateWindow(title, wmText, options)
             end
 
             function GBData:CreateSlider(options)
+                local Slider = {}
                 local name = options.Name or "Slider"
-                local min = options.Min or 0
-                local max = options.Max or 100
-                local increment = options.Increment or 1
-                local current = options.Default or min
+                local min = tonumber(options.Min) or 0
+                local max = tonumber(options.Max) or 100
+                if max <= min then max = min + 1 end        -- sin division entre cero
+                local increment = tonumber(options.Increment) or 1
+                if increment <= 0 then increment = 1 end
+                local current = math.clamp(tonumber(options.Default) or min, min, max)
                 local flag = options.Flag
                 local callback = options.Callback or function() end
 
@@ -1232,41 +1235,69 @@ function Library:CreateWindow(title, wmText, options)
 
                 if flag then Library.Flags[flag] = { Value = current } end
 
+                local function Set(value, fire)
+                    value = math.clamp(tonumber(value) or min, min, max)
+                    value = math.floor((value / increment) + 0.5) * increment
+                    value = math.clamp(value, min, max)
+                    current = value
+
+                    Fill.Size = UDim2.new((current - min) / (max - min), 0, 1, 0)
+                    local formatString = (increment % 1 == 0) and "%d/%d" or "%.1f/%.1f"
+                    ValLabel.Text = string.format(formatString, current, max)
+
+                    if flag and Library.Flags[flag] then Library.Flags[flag].Value = current end
+                    if fire ~= false then pcall(callback, current) end
+                    return current
+                end
+
+                local function FromX(x)
+                    local posX = BG.AbsolutePosition.X
+                    local sizeX = BG.AbsoluteSize.X
+                    if sizeX <= 0 then return end
+                    Set(min + (max - min) * math.clamp((x - posX) / sizeX, 0, 1))
+                end
+
                 if current ~= min then pcall(callback, current) end
 
                 local isDragging = false
+                local conns = {}
 
                 BG.InputBegan:Connect(function(input)
                     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
                         isDragging = true
+                        -- click seco tambien salta al punto, no solo el arrastre
+                        if input.UserInputType == Enum.UserInputType.Touch then
+                            FromX(input.Position.X)
+                        else
+                            FromX(UIS:GetMouseLocation().X)
+                        end
                     end
                 end)
 
-                UIS.InputEnded:Connect(function(input)
+                table.insert(conns, UIS.InputEnded:Connect(function(input)
                     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
                         isDragging = false
                     end
-                end)
+                end))
 
-                UIS.InputChanged:Connect(function(input)
-                    if isDragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+                table.insert(conns, UIS.InputChanged:Connect(function(input)
+                    if not isDragging then return end
+                    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
                         local positionX = (input.UserInputType == Enum.UserInputType.Touch) and input.Position.X or UIS:GetMouseLocation().X
-                        local sliderPos = BG.AbsolutePosition.X
-                        local sliderSize = BG.AbsoluteSize.X
-                        local percent = math.clamp((positionX - sliderPos) / sliderSize, 0, 1)
-
-                        local val = min + ((max - min) * percent)
-                        val = math.floor((val / increment) + 0.5) * increment
-                        val = math.clamp(val, min, max)
-
-                        Fill.Size = UDim2.new((val - min) / (max - min), 0, 1, 0)
-                        local formatString = (increment % 1 == 0) and "%d/%d" or "%.1f/%.1f"
-                        ValLabel.Text = string.format(formatString, val, max)
-
-                        if flag then Library.Flags[flag].Value = val end
-                        pcall(callback, val)
+                        FromX(positionX)
                     end
+                end))
+
+                -- las conexiones globales se van con el slider
+                BG.Destroying:Connect(function()
+                    for _, c in ipairs(conns) do c:Disconnect() end
+                    conns = {}
                 end)
+
+                function Slider:Set(value) return Set(value) end
+                function Slider:Get() return current end
+
+                return Slider
             end
 
             function GBData:CreateDropdown(options)
