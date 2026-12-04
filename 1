@@ -16,6 +16,7 @@ local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
+local TextService = game:GetService("TextService")
 
 local TargetParent
 local success = pcall(function() TargetParent = gethui and gethui() or game:GetService("CoreGui") end)
@@ -191,6 +192,9 @@ function Library:CreateWindow(title, wmText, options)
     local MainScale = Instance.new("UIScale")
     MainScale.Parent = MainFrame
 
+    local isMinimized = false
+    local baseScale = 1
+
     local function ClampToScreen()
         if not MainFrame.Visible then return end
         local vp = GetViewport()
@@ -211,7 +215,10 @@ function Library:CreateWindow(title, wmText, options)
     end
 
     local function FitWindow()
-        MainScale.Scale = FitScale(BASE_W, BASE_H, MARGIN, 0.5, 1)
+        baseScale = FitScale(BASE_W, BASE_H, MARGIN, 0.5, 1)
+        if not isMinimized then
+            MainScale.Scale = baseScale
+        end
         ClampToScreen()
     end
 
@@ -259,14 +266,12 @@ function Library:CreateWindow(title, wmText, options)
         Instance.new("UIStroke", MobileToggleBtn).Color = Library.Theme.Border
 
         MobileToggleBtn.MouseButton1Click:Connect(function()
-            MainFrame.Visible = not MainFrame.Visible
-            if MainFrame.Visible then FitWindow() end
+            WindowData:Toggle()
         end)
     else
         UIS.InputBegan:Connect(function(input, gameProcessed)
             if not gameProcessed and input.KeyCode == WindowData.MenuBind then
-                MainFrame.Visible = not MainFrame.Visible
-                if MainFrame.Visible then FitWindow() end
+                WindowData:Toggle()
             end
         end)
     end
@@ -488,6 +493,8 @@ function Library:CreateWindow(title, wmText, options)
         TitleText.Size = UDim2.new(0, w, 1, 0)
     end
 
+    local RefreshOpenIcon -- forward: lo define el bloque del boton flotante
+
     function WindowData:SetDiscord(text, url)
         Header.DiscordText = text
         Header.DiscordUrl = url or text
@@ -506,6 +513,7 @@ function Library:CreateWindow(title, wmText, options)
             HeaderAvatar.Image = string.format("rbxthumb://type=AvatarHeadShot&id=%d&w=150&h=150", Header.UserId)
         end
         FitHeader()
+        if RefreshOpenIcon then RefreshOpenIcon() end
         return WindowData
     end
 
@@ -527,8 +535,256 @@ function Library:CreateWindow(title, wmText, options)
     TitleBar:GetPropertyChangedSignal("AbsoluteSize"):Connect(FitHeader)
     task.defer(FitHeader)
 
+    -- ==========================================================================
+    -- MINIMIZE + BOTON FLOTANTE (estilo windows ui)
+    -- ==========================================================================
+    local MinBtn = Instance.new("TextButton")
+    MinBtn.Name = "MinimizeButton"
+    MinBtn.AnchorPoint = Vector2.new(1, 0.5)
+    MinBtn.Position = UDim2.new(1, -Header.Padding, 0, 42)
+    MinBtn.Size = UDim2.fromOffset(22, 22)
+    MinBtn.BackgroundColor3 = Library.Theme.ItemBG
+    MinBtn.BorderSizePixel = 0
+    MinBtn.AutoButtonColor = false
+    MinBtn.Text = ""
+    MinBtn.ZIndex = 3
+    MinBtn.Parent = MainFrame
+    Instance.new("UICorner", MinBtn).CornerRadius = UDim.new(0, 6)
+    local MinStroke = Instance.new("UIStroke", MinBtn)
+    MinStroke.Color = Library.Theme.Border
+
+    local MinGlyph = Instance.new("Frame")
+    MinGlyph.AnchorPoint = Vector2.new(0.5, 0.5)
+    MinGlyph.Position = UDim2.new(0.5, 0, 0.5, 0)
+    MinGlyph.Size = UDim2.fromOffset(10, 2)
+    MinGlyph.BackgroundColor3 = Library.Theme.Text
+    MinGlyph.BorderSizePixel = 0
+    MinGlyph.ZIndex = 4
+    MinGlyph.Parent = MinBtn
+
+    MinBtn.MouseEnter:Connect(function()
+        MinStroke.Color = Library.Theme.Accent
+        MinGlyph.BackgroundColor3 = Library.Theme.Accent
+    end)
+    MinBtn.MouseLeave:Connect(function()
+        MinStroke.Color = Library.Theme.Border
+        MinGlyph.BackgroundColor3 = Library.Theme.Text
+    end)
+
+    local OpenButton = Instance.new("TextButton")
+    OpenButton.Name = "OpenButton"
+    OpenButton.AnchorPoint = Vector2.new(0.5, 1)
+    OpenButton.Position = UDim2.new(0.5, 0, 1, -40)
+    OpenButton.Size = UDim2.fromOffset(150, 36)
+    OpenButton.BackgroundColor3 = Library.Theme.DarkBG
+    OpenButton.BorderSizePixel = 0
+    OpenButton.AutoButtonColor = false
+    OpenButton.Text = tostring(options.OpenText or title)
+    OpenButton.TextColor3 = Library.Theme.Text
+    OpenButton.Font = Enum.Font.Code
+    OpenButton.TextSize = 13
+    OpenButton.TextXAlignment = Enum.TextXAlignment.Center
+    OpenButton.Visible = false
+    OpenButton.Active = true
+    OpenButton.Draggable = true
+    OpenButton.ZIndex = 10
+    OpenButton.Parent = ScreenGui
+    Instance.new("UICorner", OpenButton).CornerRadius = UDim.new(1, 0)
+    local OpenStroke = Instance.new("UIStroke", OpenButton)
+    OpenStroke.Color = Library.Theme.Accent
+    OpenStroke.Thickness = 1
+
+    local OpenIcon = Instance.new("ImageLabel")
+    OpenIcon.Name = "Icon"
+    OpenIcon.AnchorPoint = Vector2.new(0, 0.5)
+    OpenIcon.Position = UDim2.new(0, 9, 0.5, 0)
+    OpenIcon.Size = UDim2.fromOffset(22, 22)
+    OpenIcon.BackgroundColor3 = Library.Theme.ItemBG
+    OpenIcon.Image = string.format("rbxthumb://type=AvatarHeadShot&id=%d&w=150&h=150", Header.UserId)
+    OpenIcon.ScaleType = Enum.ScaleType.Crop
+    OpenIcon.ZIndex = 11
+    OpenIcon.Parent = OpenButton
+    Instance.new("UICorner", OpenIcon).CornerRadius = UDim.new(1, 0)
+    local OpenIconStroke = Instance.new("UIStroke", OpenIcon)
+    OpenIconStroke.Color = Library.Theme.Accent
+
+    local OpenScale = Instance.new("UIScale")
+    OpenScale.Parent = OpenButton
+    OpenScale.Scale = 0.6
+
+    local function UpdateOpenSize()
+        local ok, bounds = pcall(function()
+            return TextService:GetTextSize(OpenButton.Text, OpenButton.TextSize, OpenButton.Font, Vector2.new(1000, 100))
+        end)
+        local textW = (ok and bounds and bounds.X) or (#OpenButton.Text * 7)
+        OpenButton.Size = UDim2.fromOffset(math.floor(textW) + 40 + 18, 36)
+    end
+    UpdateOpenSize()
+
+    RefreshOpenIcon = function()
+        OpenIcon.Image = string.format("rbxthumb://type=AvatarHeadShot&id=%d&w=150&h=150", Header.UserId)
+    end
+
+    function WindowData:SetOpenText(text)
+        OpenButton.Text = tostring(text or title)
+        UpdateOpenSize()
+        return WindowData
+    end
+
+    -- fade helper: guarda las transparencias para poder volver exacto
+    local function CaptureVisuals()
+        local list = {}
+        for _, obj in ipairs(MainFrame:GetDescendants()) do
+            if obj:IsA("GuiObject") then
+                local rec = { obj = obj, bg = obj.BackgroundTransparency }
+                if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox") then
+                    rec.text = obj.TextTransparency
+                end
+                if obj:IsA("TextLabel") or obj:IsA("TextButton") then
+                    rec.stroke = obj.TextStrokeTransparency
+                end
+                if obj:IsA("ImageLabel") or obj:IsA("ImageButton") then
+                    rec.img = obj.ImageTransparency
+                end
+                list[#list + 1] = rec
+            elseif obj:IsA("UIStroke") then
+                list[#list + 1] = { obj = obj, ui = obj.Transparency }
+            end
+        end
+        return list
+    end
+
+    local function ApplyFade(list, t)
+        for _, rec in ipairs(list) do
+            if rec.ui then
+                rec.obj.Transparency = rec.ui + (1 - rec.ui) * t
+            else
+                rec.obj.BackgroundTransparency = rec.bg + (1 - rec.bg) * t
+                if rec.text then rec.obj.TextTransparency = rec.text + (1 - rec.text) * t end
+                if rec.stroke then rec.obj.TextStrokeTransparency = rec.stroke + (1 - rec.stroke) * t end
+                if rec.img then rec.obj.ImageTransparency = rec.img + (1 - rec.img) * t end
+            end
+        end
+    end
+
+    local FadeDriver = Instance.new("NumberValue")
+
+    local function FadeTo(list, from, to, duration, style, dir)
+        FadeDriver.Value = from
+        local conn = FadeDriver:GetPropertyChangedSignal("Value"):Connect(function()
+            ApplyFade(list, FadeDriver.Value)
+        end)
+        local tw = TweenService:Create(FadeDriver, TweenInfo.new(duration, style, dir), { Value = to })
+        tw:Play()
+        tw.Completed:Wait()
+        conn:Disconnect()
+        ApplyFade(list, to)
+    end
+
+    local function ShowOpenButton()
+        local vp = GetViewport()
+        if OpenButton.AbsolutePosition.Y > vp.Y - 10 then
+            OpenButton.Position = UDim2.new(0.5, 0, 1, -40)
+        end
+        OpenButton.Visible = true
+        OpenScale.Scale = 0.6
+        TweenService:Create(OpenScale, TweenInfo.new(0.28, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+    end
+
+    local function HideOpenButton()
+        local tw = TweenService:Create(OpenScale, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Scale = 0.6 })
+        tw:Play()
+        tw.Completed:Wait()
+        OpenButton.Visible = false
+    end
+
+    local fadeSnapshot = nil
+
+    function WindowData:Minimize()
+        if isMinimized then return end
+        if not MainFrame.Visible then return end
+        isMinimized = true
+        local list = CaptureVisuals()
+        fadeSnapshot = list
+        task.spawn(function()
+            TweenService:Create(MainScale, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Scale = MainScale.Scale * 0.9 }):Play()
+            FadeTo(list, 0, 1, 0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+            MainFrame.Visible = false
+            MainScale.Scale = baseScale
+            ApplyFade(list, 0)
+            ShowOpenButton()
+        end)
+    end
+
+    function WindowData:Restore()
+        if not isMinimized then
+            MainFrame.Visible = true
+            return
+        end
+        isMinimized = false
+        local list = fadeSnapshot or CaptureVisuals()
+        MainFrame.Visible = true
+        ApplyFade(list, 1)
+        MainScale.Scale = baseScale * 0.9
+        task.spawn(function()
+            HideOpenButton()
+            TweenService:Create(MainScale, TweenInfo.new(0.24, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), { Scale = baseScale }):Play()
+            FadeTo(list, 1, 0, 0.24, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+            ClampToScreen()
+        end)
+    end
+
+    function WindowData:Toggle()
+        if isMinimized then
+            WindowData:Restore()
+        else
+            WindowData:Minimize()
+        end
+    end
+
+    MinBtn.Activated:Connect(function() WindowData:Minimize() end)
+
+    -- el pill se puede arrastrar: si te moviste, no se abre
+    local dragMoved = 0
+    OpenButton.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragMoved = 0
+        end
+    end)
+    OpenButton.InputChanged:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+            dragMoved = dragMoved + input.Delta.Magnitude
+        end
+    end)
+    OpenButton.Activated:Connect(function()
+        if dragMoved > 8 then dragMoved = 0 return end
+        WindowData:Restore()
+    end)
+
+    -- el boton flotante tampoco se sale de la pantalla al arrastrarlo
+    local openClampAccum = 0
+    RunService.Heartbeat:Connect(function(dt)
+        if not OpenButton.Visible then return end
+        openClampAccum = openClampAccum + dt
+        if openClampAccum < 0.1 then return end
+        openClampAccum = 0
+        local vp = GetViewport()
+        local pos, size = OpenButton.AbsolutePosition, OpenButton.AbsoluteSize
+        local pad = 4
+        local nx = math.clamp(pos.X, pad, math.max(pad, vp.X - size.X - pad))
+        local ny = math.clamp(pos.Y, pad, math.max(pad, vp.Y - size.Y - pad))
+        if math.abs(nx - pos.X) > 0.5 or math.abs(ny - pos.Y) > 0.5 then
+            OpenButton.Position = UDim2.new(
+                OpenButton.Position.X.Scale,
+                OpenButton.Position.X.Offset + (nx - pos.X),
+                OpenButton.Position.Y.Scale,
+                OpenButton.Position.Y.Offset + (ny - pos.Y)
+            )
+        end
+    end)
+
     local TabBar = Instance.new("ScrollingFrame")
-    TabBar.Size = UDim2.new(1, -20, 0, 25)
+    TabBar.Size = UDim2.new(1, -46, 0, 25)
     TabBar.Position = UDim2.new(0, 10, 0, 30)
     TabBar.BackgroundTransparency = 1
     TabBar.BorderSizePixel = 0
