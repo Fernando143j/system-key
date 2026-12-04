@@ -576,14 +576,14 @@ function Library:CreateWindow(title, wmText, options)
     OpenButton.AnchorPoint = Vector2.new(0.5, 1)
     OpenButton.Position = UDim2.new(0.5, 0, 1, -40)
     OpenButton.Size = UDim2.fromOffset(150, 36)
-    OpenButton.BackgroundColor3 = Library.Theme.DarkBG
+    OpenButton.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
     OpenButton.BorderSizePixel = 0
     OpenButton.AutoButtonColor = false
     OpenButton.Text = tostring(options.OpenText or title)
     OpenButton.TextColor3 = Library.Theme.Text
     OpenButton.Font = Enum.Font.Code
     OpenButton.TextSize = 13
-    OpenButton.TextXAlignment = Enum.TextXAlignment.Center
+    OpenButton.TextXAlignment = Enum.TextXAlignment.Left
     OpenButton.Visible = false
     OpenButton.Active = true
     OpenButton.Draggable = true
@@ -593,6 +593,10 @@ function Library:CreateWindow(title, wmText, options)
     local OpenStroke = Instance.new("UIStroke", OpenButton)
     OpenStroke.Color = Library.Theme.Accent
     OpenStroke.Thickness = 1
+
+    local OpenPad = Instance.new("UIPadding", OpenButton)
+    OpenPad.PaddingLeft = UDim.new(0, 41)   -- 9 margen + 22 foto + 10 espacio
+    OpenPad.PaddingRight = UDim.new(0, 14)
 
     local OpenIcon = Instance.new("ImageLabel")
     OpenIcon.Name = "Icon"
@@ -617,7 +621,7 @@ function Library:CreateWindow(title, wmText, options)
             return TextService:GetTextSize(OpenButton.Text, OpenButton.TextSize, OpenButton.Font, Vector2.new(1000, 100))
         end)
         local textW = (ok and bounds and bounds.X) or (#OpenButton.Text * 7)
-        OpenButton.Size = UDim2.fromOffset(math.floor(textW) + 40 + 18, 36)
+        OpenButton.Size = UDim2.fromOffset(math.floor(textW) + 41 + 14, 36)
     end
     UpdateOpenSize()
 
@@ -744,22 +748,42 @@ function Library:CreateWindow(title, wmText, options)
 
     MinBtn.Activated:Connect(function() WindowData:Minimize() end)
 
-    -- el pill se puede arrastrar: si te moviste, no se abre
+    -- el pill se puede arrastrar: solo cuenta el movimiento mientras esta apretado
+    local pressing = false
     local dragMoved = 0
+    local lastOpen = 0
+
     OpenButton.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            pressing = true
             dragMoved = 0
         end
     end)
+    OpenButton.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            pressing = false
+        end
+    end)
     OpenButton.InputChanged:Connect(function(input)
+        if not pressing then return end
         if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
             dragMoved = dragMoved + input.Delta.Magnitude
         end
     end)
-    OpenButton.Activated:Connect(function()
-        if dragMoved > 8 then dragMoved = 0 return end
+
+    local function TryOpen()
+        local moved = dragMoved
+        dragMoved = 0
+        pressing = false
+        if moved > 8 then return end
+        local now = os.clock()
+        if now - lastOpen < 0.3 then return end
+        lastOpen = now
         WindowData:Restore()
-    end)
+    end
+
+    OpenButton.Activated:Connect(TryOpen)
+    OpenButton.MouseButton1Click:Connect(TryOpen)
 
     -- el boton flotante tampoco se sale de la pantalla al arrastrarlo
     local openClampAccum = 0
